@@ -28915,6 +28915,8 @@ var Controller = class {
     if (paused) {
       this.stopStream();
       this.frame = null;
+      this.frames.clear();
+      this.session = randomUUID();
     }
     return this.state();
   }
@@ -28939,6 +28941,10 @@ var Controller = class {
     if (!this.size) return null;
     const image = this.frame?.size;
     const size = { width: this.size.width, height: this.size.height };
+    const scale = this.size.scale;
+    if (image && this.device?.platform === "ios" && this.device.type === "real" && Number.isFinite(scale) && scale >= 1 && image.width >= scale && image.height >= scale) {
+      return { width: Math.round(image.width / scale), height: Math.round(image.height / scale) };
+    }
     if (image && image.width > image.height !== size.width > size.height) return { width: size.height, height: size.width };
     return size;
   }
@@ -28992,6 +28998,9 @@ var Controller = class {
       if (epoch !== this.epoch) throw new Error("Control changed while this action was queued. Nothing was sent.");
       if (!this.device || this.paused || this.mode !== actor) throw new Error(`Control belongs to ${this.mode}; preview may be paused. Nothing was sent.`);
       const displayed = this.frames.get(args.frameSeq);
+      if (actor === "ai" && ["tap", "longpress", "swipe"].includes(args.action) && (!this.state().live || args.session != null && args.session !== this.session || args.frameSeq != null && (!displayed || this.now() - displayed.at > 2500))) {
+        throw new Error("The preview is stale or the display changed. Observe again before controlling the device.");
+      }
       if (actor === "manual" && args.session !== this.session) throw new Error("Control session changed. Reconnect the selected device. Nothing was sent.");
       if (actor === "manual" && !["home", "recent", "launch"].includes(args.action) && (!displayed || this.now() - displayed.at > 2500 || args.session !== this.session || !this.frame || this.now() - this.frame.at > 2500)) throw new Error("The preview is stale. Wait for a live frame before controlling the device.");
       const target = ["--device", this.device.id];

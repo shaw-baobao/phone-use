@@ -178,3 +178,34 @@ test('keyboard keys use literal arguments and obey fresh-frame and ownership gua
   f.advance(2600); await assert.rejects(f.c.action({ action: 'key', key: 'enter', ...auth }), /stale/);
   f.c.setMode('ai'); await assert.rejects(f.c.action({ action: 'key', key: 'enter', ...auth }), /Control belongs/);
 });
+
+test('real iPhone follows the lit screen across folds, rotation and pause', async t => {
+  const { c, calls, frame, advance } = fixture(t);
+  await c.connect('test');
+  c.device.type = 'real';
+  c.size = { width:466, height:678, scale:3 };
+  c.poll();
+  for (const [width,height] of [[466,678],[669,951],[951,669],[678,466],[466,678]]) {
+    const old = { session:c.session, frameSeq:c.seq };
+    frame(width*3,height*3);
+    assert.deepEqual(c.viewport(),{width,height});
+    const auth = { session:c.session, frameSeq:c.seq };
+    const tap = {action:'tap',point:{x:.8,y:.7}};
+    await c.action({...tap,...auth});
+    assert.equal(calls.at(-1).at(-1),[Math.round(.8*(width-1)),Math.round(.7*(height-1))].join(','));
+    c.setMode('ai');
+    await assert.rejects(c.action({...tap,...old},'ai'),/stale/);
+    await c.action({action:'swipe',from:{x:1,y:1},to:{x:0,y:0}},'ai');
+    assert.equal(calls.at(-1)[4], [width-1,height-1,0,0].join(','));
+    c.setMode('manual');
+  }
+  const session=c.session;
+  c.pause(true); c.pause(false);
+  assert.notEqual(c.session,session);
+  advance(3100); c.poll();
+  // MJPEG rounded the observed inner display down to even pixel dimensions.
+  frame(2852,2006);
+  assert.deepEqual(c.viewport(),{width:951,height:669});
+  c.device.platform='android'; assert.deepEqual(c.viewport(),{width:678,height:466});
+  c.device.platform='ios'; c.device.type='simulator'; assert.deepEqual(c.viewport(),{width:678,height:466});
+});
