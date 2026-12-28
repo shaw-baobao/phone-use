@@ -28725,6 +28725,13 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
+// shared/gestures.mjs
+function usesCoordinates(device, action) {
+  if (action === "home") return device.platform === "ios" && device.type !== "simulator";
+  if (action === "recent") return device.platform !== "android";
+  return ["tap", "longpress", "swipe"].includes(action);
+}
+
 // server/core.mjs
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -28915,6 +28922,8 @@ var Controller = class {
     if (paused) {
       this.stopStream();
       this.frame = null;
+      this.frames.clear();
+      this.session = randomUUID();
     }
     return this.state();
   }
@@ -28939,6 +28948,10 @@ var Controller = class {
     if (!this.size) return null;
     const image = this.frame?.size;
     const size = { width: this.size.width, height: this.size.height };
+    const scale = this.size.scale;
+    if (image && this.device?.platform === "ios" && this.device.type === "real" && Number.isFinite(scale) && scale >= 1 && image.width >= scale && image.height >= scale) {
+      return { width: Math.round(image.width / scale), height: Math.round(image.height / scale) };
+    }
     if (image && image.width > image.height !== size.width > size.height) return { width: size.height, height: size.width };
     return size;
   }
@@ -28993,7 +29006,10 @@ var Controller = class {
       if (!this.device || this.paused || this.mode !== actor) throw new Error(`Control belongs to ${this.mode}; preview may be paused. Nothing was sent.`);
       const displayed = this.frames.get(args.frameSeq);
       if (actor === "manual" && args.session !== this.session) throw new Error("Control session changed. Reconnect the selected device. Nothing was sent.");
-      if (actor === "manual" && !["home", "recent", "launch"].includes(args.action) && (!displayed || this.now() - displayed.at > 2500 || args.session !== this.session || !this.frame || this.now() - this.frame.at > 2500)) throw new Error("The preview is stale. Wait for a live frame before controlling the device.");
+      const needsFrame = usesCoordinates(this.device, args.action) || actor === "manual" && ["text", "key"].includes(args.action);
+      if (needsFrame && (args.session !== this.session || !displayed || this.now() - displayed.at >= 2500 || !this.state().live)) {
+        throw new Error(actor === "ai" ? "The preview is stale or the display changed. Pass session and frameSeq from a fresh phone_observe result." : "The preview is stale. Wait for a live frame before controlling the device.");
+      }
       const target = ["--device", this.device.id];
       let command;
       const point2 = (value) => mapPoint(value, this.viewport()).join(",");
@@ -29066,7 +29082,16 @@ var Controller = class {
   async observe() {
     return this.exclusive(async () => {
       if (!this.device || this.paused) throw new Error("Connect and resume the device first.");
-      return this.run(["dump", "ui", "--device", this.device.id]);
+      const session = this.session;
+      const tree = await this.run(["dump", "ui", "--device", this.device.id]);
+      if (this.paused || session !== this.session) throw new Error("Display changed during observation. Observe again.");
+      const { live, frame, viewport } = this.state();
+      return {
+        tree,
+        viewport,
+        observationFrame: live ? frame : null,
+        ...live ? { session, frameSeq: frame.seq } : {}
+      };
     });
   }
   async stop(automation = false) {
@@ -29168,7 +29193,7 @@ var handlers = {
   phone_stop: async ({ automation = false }) => controller.stop(automation),
   phone_input: async (args) => controller.action(args, "manual"),
   phone_action: async (args) => controller.action(args, "ai"),
-  phone_observe: async () => ({ tree: await controller.observe(), viewport: controller.viewport(), observationFrame: controller.state().live ? controller.frame : null }),
+  phone_observe: async () => controller.observe(),
   phone_devices: async () => ({ devices: await controller.devices() })
 };
 var schemas = {
@@ -29188,8 +29213,8 @@ var appOnly = /* @__PURE__ */ new Set(["phone_frame", "phone_connect", "phone_mo
 var descriptions = {
   phone_open: "Open the interactive Phone Use panel. List devices first, then choose the user-requested exact device ID. Starting a device requires an installed MobileCLI agent. Control starts in manual mode.",
   phone_devices: "List connected devices. Never guess an ID or control a different device.",
-  phone_action: "Control the selected device only after the user enables AI control in the panel. Coordinates are normalized 0\u20131 over the current screen. Inspect phone_observe first; actions are serialized with manual input and are never replayed after errors. Completion is command acceptance; verify the final result separately. Do not perform financial transactions or enter credentials without the required user authorization.",
-  phone_observe: "Read the selected device UI tree through MobileCLI. Paused capture blocks observation. Do not read credentials during user authentication.",
+  phone_action: "Control the selected device only after the user enables AI control in the panel. Coordinates are normalized 0\u20131 over the current screen. For tap, longpress, swipe and iOS swipe-based Home or Recent, pass session and frameSeq from phone_observe within 2.5 seconds of the frame. If missing, wait for live preview and observe again. All actions are serialized with manual input and are never replayed after errors. Completion is command acceptance; verify the final result separately. Do not perform financial transactions or enter credentials without the required user authorization.",
+  phone_observe: "Read the selected device UI tree through MobileCLI. Live images include session and frameSeq for phone_action. Paused capture blocks observation. Do not read credentials during user authentication.",
   phone_stop: "Disconnect the panel and stop its stream. automation=true also terminates the selected iOS DeviceKit runner; does not uninstall apps or stop the shared MobileCLI daemon."
 };
 if (process.argv.includes("--preview")) {

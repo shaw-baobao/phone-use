@@ -1,3 +1,4 @@
+import { usesCoordinates } from '../shared/gestures.mjs';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
@@ -115,7 +116,7 @@ export class Controller {
     this.tail = next; return next;
   }
   setMode(mode) { this.epoch++; this.mode = mode; return this.state(); }
-  pause(paused) { this.epoch++; this.paused = paused; if (paused) { this.stopStream(); this.frame = null; } return this.state(); }
+  pause(paused) { this.epoch++; this.paused = paused; if (paused) { this.stopStream(); this.frame = null; this.frames.clear(); this.session = randomUUID(); } return this.state(); }
   state(after = -1) {
     const age = this.frame ? this.now() - this.frame.at : null;
     return { session: this.session, device: this.device, connectionDevice: this.connectionDevice, connecting: this.connecting, viewport: this.viewport(), mode: this.mode, paused: this.paused, busy: this.busy, error: this.error,
@@ -125,6 +126,13 @@ export class Controller {
     if (!this.size) return null;
     const image = this.frame?.size;
     const size = { width: this.size.width, height: this.size.height };
+    // Real iOS device info may describe the cover display even when the
+    // inner screen is active. Scale-1 MJPEG frames track the lit display.
+    const scale = this.size.scale;
+    if (image && this.device?.platform === 'ios' && this.device.type === 'real'
+        && Number.isFinite(scale) && scale >= 1 && image.width >= scale && image.height >= scale) {
+      return { width: Math.round(image.width / scale), height: Math.round(image.height / scale) };
+    }
     if (image && (image.width > image.height) !== (size.width > size.height)) return { width: size.height, height: size.width };
     return size;
   }
@@ -153,7 +161,14 @@ export class Controller {
       if (!this.device || this.paused || this.mode !== actor) throw new Error(`Control belongs to ${this.mode}; preview may be paused. Nothing was sent.`);
       const displayed = this.frames.get(args.frameSeq);
       if (actor === 'manual' && args.session !== this.session) throw new Error('Control session changed. Reconnect the selected device. Nothing was sent.');
-      if (actor === 'manual' && !['home', 'recent', 'launch'].includes(args.action) && (!displayed || this.now() - displayed.at > 2500 || args.session !== this.session || !this.frame || this.now() - this.frame.at > 2500 )) throw new Error('The preview is stale. Wait for a live frame before controlling the device.');
+      const needsFrame = usesCoordinates(this.device, args.action) ||
+        (actor === 'manual' && ['text', 'key'].includes(args.action));
+      if (needsFrame && (args.session !== this.session || !displayed ||
+          this.now() - displayed.at >= 2500 || !this.state().live)) {
+        throw new Error(actor === 'ai'
+          ? 'The preview is stale or the display changed. Pass session and frameSeq from a fresh phone_observe result.'
+          : 'The preview is stale. Wait for a live frame before controlling the device.');
+      }
       const target = ['--device', this.device.id]; let command;
       const point = value => mapPoint(value, this.viewport()).join(',');
       switch (args.action) {
@@ -202,7 +217,15 @@ export class Controller {
     });
   }
   async observe() {
-    return this.exclusive(async () => { if (!this.device || this.paused) throw new Error('Connect and resume the device first.'); return this.run(['dump', 'ui', '--device', this.device.id]); });
+    return this.exclusive(async () => {
+      if (!this.device || this.paused) throw new Error('Connect and resume the device first.');
+      const session = this.session;
+      const tree = await this.run(['dump', 'ui', '--device', this.device.id]);
+      if (this.paused || session !== this.session) throw new Error('Display changed during observation. Observe again.');
+      const { live, frame, viewport } = this.state();
+      return { tree, viewport, observationFrame: live ? frame : null,
+        ...(live ? { session, frameSeq: frame.seq } : {}) };
+    });
   }
   async stop(automation = false) {
     const device = this.connectionDevice || this.device;

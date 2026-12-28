@@ -31,7 +31,7 @@ const handlers = {
   phone_stop: async ({ automation = false }) => controller.stop(automation),
   phone_input: async args => controller.action(args, 'manual'),
   phone_action: async args => controller.action(args, 'ai'),
-  phone_observe: async () => ({ tree: await controller.observe(), viewport: controller.viewport(), observationFrame: controller.state().live ? controller.frame : null }),
+  phone_observe: async () => controller.observe(),
   phone_devices: async () => ({ devices: await controller.devices() }),
 };
 const schemas = {
@@ -48,8 +48,8 @@ const appOnly = new Set(['phone_frame', 'phone_connect', 'phone_mode', 'phone_pa
 const descriptions = {
   phone_open: 'Open the interactive Phone Use panel. List devices first, then choose the user-requested exact device ID. Starting a device requires an installed MobileCLI agent. Control starts in manual mode.',
   phone_devices: 'List connected devices. Never guess an ID or control a different device.',
-  phone_action: 'Control the selected device only after the user enables AI control in the panel. Coordinates are normalized 0–1 over the current screen. Inspect phone_observe first; actions are serialized with manual input and are never replayed after errors. Completion is command acceptance; verify the final result separately. Do not perform financial transactions or enter credentials without the required user authorization.',
-  phone_observe: 'Read the selected device UI tree through MobileCLI. Paused capture blocks observation. Do not read credentials during user authentication.',
+  phone_action: 'Control the selected device only after the user enables AI control in the panel. Coordinates are normalized 0–1 over the current screen. For tap, longpress, swipe and iOS swipe-based Home or Recent, pass session and frameSeq from phone_observe within 2.5 seconds of the frame. If missing, wait for live preview and observe again. All actions are serialized with manual input and are never replayed after errors. Completion is command acceptance; verify the final result separately. Do not perform financial transactions or enter credentials without the required user authorization.',
+  phone_observe: 'Read the selected device UI tree through MobileCLI. Live images include session and frameSeq for phone_action. Paused capture blocks observation. Do not read credentials during user authentication.',
   phone_stop: 'Disconnect the panel and stop its stream. automation=true also terminates the selected iOS DeviceKit runner; does not uninstall apps or stop the shared MobileCLI daemon.',
 };
 if (process.argv.includes('--preview')) {
