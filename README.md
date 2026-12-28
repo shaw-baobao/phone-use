@@ -10,7 +10,7 @@ An open-source Codex MCP App for viewing and directly controlling a connected ph
 
 - Live MJPEG screen preview inside a Codex panel, with no simulated notch or phone bezel.
 - Click to tap, drag to swipe, hold to long press. A compact toolbar provides **Home / Screenshot / Recent apps**. Click a phone input field, then type with your Mac keyboard (including committed IME text and paste), or click the phone’s onscreen keyboard. **Paste long text** is collapsed in the inspector.
-- iOS real-device Home uses a fast, long bottom-edge swipe through MobileCLI (simulators use the native Home button) and checks that SpringBoard is in the foreground; Android uses the Home hardware key. Home and Recent apps remain usable during video loss; coordinate gestures still require a fresh displayed frame. An already visible Home screen may not change when Home is pressed again. Screenshot captures a fresh full-resolution PNG through MobileCLI and requests a host download (or a browser download in local preview).
+- iOS real-device Home uses a fast, long bottom-edge swipe through MobileCLI (simulators use the native Home button) and checks that SpringBoard is in the foreground; Android uses the Home hardware key. During video loss, Android hardware keys and simulator Home remain available. All coordinate gestures, including iOS bottom-edge swipes, require a fresh frame. An already visible Home screen may not change when Home is pressed again. Screenshot captures a fresh full-resolution PNG through MobileCLI and requests a host download (or a browser download in local preview).
 - Recent apps uses Android's `APP_SWITCH` key or a short, slow iOS swipe from the bottom edge; iOS acceptance should be checked on the target device.
 - Explicit **You / AI** control ownership, with one shared command queue. Switching ownership cancels queued actions.
 - **Pause preview** stops screen capture. Both **Disconnect** and **Stop automation** release the panel's connection and terminate the selected iOS DeviceKit runner to end the phone's automation session. Paused capture blocks device input and screenshot capture. Pausing alone can leave iOS's “Automation Running” indicator visible.
@@ -118,7 +118,7 @@ Manual control tools have MCP App-only visibility. AI control requires the user 
 | `phone_open` | Open the panel; optionally connect an exact device ID |
 | `phone_devices` | Discover devices |
 | `phone_observe` | Read the current UI tree and include a fresh cached image when available |
-| `phone_action` | AI tap, swipe, long press, text, Home, app launch (AI ownership required) |
+| `phone_action` | AI tap, swipe, long press, text, Home, app launch (AI ownership required). For coordinate gestures, pass `session` and `frameSeq` from `phone_observe` (frame age under 2.5 seconds) |
 | `phone_stop` | Disconnect; optionally stop the selected iOS runner |
 | App-only tools | Connect, frame polling, ownership, pause, manual input |
 

@@ -1,3 +1,4 @@
+import { usesCoordinates } from '../shared/gestures.mjs';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 
@@ -159,13 +160,15 @@ export class Controller {
       if (epoch !== this.epoch) throw new Error('Control changed while this action was queued. Nothing was sent.');
       if (!this.device || this.paused || this.mode !== actor) throw new Error(`Control belongs to ${this.mode}; preview may be paused. Nothing was sent.`);
       const displayed = this.frames.get(args.frameSeq);
-      if (actor === 'ai' && ['tap', 'longpress', 'swipe'].includes(args.action)
-          && (!this.state().live || (args.session != null && args.session !== this.session)
-              || (args.frameSeq != null && (!displayed || this.now() - displayed.at > 2500)))) {
-        throw new Error('The preview is stale or the display changed. Observe again before controlling the device.');
-      }
       if (actor === 'manual' && args.session !== this.session) throw new Error('Control session changed. Reconnect the selected device. Nothing was sent.');
-      if (actor === 'manual' && !['home', 'recent', 'launch'].includes(args.action) && (!displayed || this.now() - displayed.at > 2500 || args.session !== this.session || !this.frame || this.now() - this.frame.at > 2500 )) throw new Error('The preview is stale. Wait for a live frame before controlling the device.');
+      const needsFrame = usesCoordinates(this.device, args.action) ||
+        (actor === 'manual' && ['text', 'key'].includes(args.action));
+      if (needsFrame && (args.session !== this.session || !displayed ||
+          this.now() - displayed.at >= 2500 || !this.state().live)) {
+        throw new Error(actor === 'ai'
+          ? 'The preview is stale or the display changed. Pass session and frameSeq from a fresh phone_observe result.'
+          : 'The preview is stale. Wait for a live frame before controlling the device.');
+      }
       const target = ['--device', this.device.id]; let command;
       const point = value => mapPoint(value, this.viewport()).join(',');
       switch (args.action) {
@@ -214,7 +217,15 @@ export class Controller {
     });
   }
   async observe() {
-    return this.exclusive(async () => { if (!this.device || this.paused) throw new Error('Connect and resume the device first.'); return this.run(['dump', 'ui', '--device', this.device.id]); });
+    return this.exclusive(async () => {
+      if (!this.device || this.paused) throw new Error('Connect and resume the device first.');
+      const session = this.session;
+      const tree = await this.run(['dump', 'ui', '--device', this.device.id]);
+      if (this.paused || session !== this.session) throw new Error('Display changed during observation. Observe again.');
+      const { live, frame, viewport } = this.state();
+      return { tree, viewport, observationFrame: live ? frame : null,
+        ...(live ? { session, frameSeq: frame.seq } : {}) };
+    });
   }
   async stop(automation = false) {
     const device = this.connectionDevice || this.device;
