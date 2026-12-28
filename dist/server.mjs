@@ -29131,7 +29131,7 @@ var Controller = class {
 // package.json
 var package_default = {
   name: "phone-use",
-  version: "0.1.4",
+  version: "0.1.5",
   description: "Interactive mobile screen and shared human/AI control in Codex, powered by MobileCLI",
   type: "module",
   private: true,
